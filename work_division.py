@@ -35,56 +35,81 @@ WORKFLOW_CAPACITY_MINUTES = WORKFLOW_CAPACITY_UNITS * MINUTES_PER_UNIT
 class EmployeeWorkSplit:
     """Tracks how one employee spent capacity today."""
 
-    task_units_used: int = 0
-    workflow_units_used: int = 0
-    workflow_minutes_used: int = 0
-    vision_units_used: int = 0
+    task_units_used: float = 0.0
+    workflow_units_used: float = 0.0
+    workflow_minutes_used: float = 0.0
+    vision_units_used: float = 0.0
+    capacity_fraction: float = 1.0
+
+    @property
+    def _daily_cap(self) -> float:
+        return DAILY_CAPACITY_UNITS * self.capacity_fraction
+
+    @property
+    def _task_cap(self) -> float:
+        return TASK_CAPACITY_UNITS * self.capacity_fraction
+
+    @property
+    def _workflow_minutes_cap(self) -> float:
+        return WORKFLOW_CAPACITY_MINUTES * self.capacity_fraction
+
+    @property
+    def _vision_cap(self) -> float:
+        return VISION_CAPACITY_UNITS * self.capacity_fraction
 
     @property
     def workflow_units_effective(self) -> int:
         if self.workflow_minutes_used <= 0:
-            return self.workflow_units_used
-        return max(1, (self.workflow_minutes_used + MINUTES_PER_UNIT - 1) // MINUTES_PER_UNIT)
+            return int(self.workflow_units_used)
+        return max(1, int((self.workflow_minutes_used + MINUTES_PER_UNIT - 1) // MINUTES_PER_UNIT))
 
     @property
-    def total_used(self) -> int:
+    def total_used(self) -> float:
         return self.task_units_used + self.workflow_units_effective + self.vision_units_used
 
     @property
-    def remaining(self) -> int:
-        return max(0, DAILY_CAPACITY_UNITS - self.total_used)
+    def remaining(self) -> float:
+        return max(0.0, self._daily_cap - self.total_used)
 
-    def can_do_task(self) -> bool:
-        return self.task_units_used < TASK_CAPACITY_UNITS and self.remaining > 0
+    def _pace_cost(self, base: float, pace: float) -> float:
+        return base / max(pace, 0.25)
 
-    def can_do_workflow(self) -> bool:
+    def can_do_task(self, pace: float = 1.0) -> bool:
+        cost = self._pace_cost(1.0, pace)
+        return self.task_units_used + cost <= self._task_cap + 0.001 and self.remaining > 0
+
+    def can_do_workflow(self, pace: float = 1.0) -> bool:
+        cost = self._pace_cost(MINUTES_PER_UNIT, pace)
         return (
-            self.workflow_minutes_used < WORKFLOW_CAPACITY_MINUTES
+            self.workflow_minutes_used + cost <= self._workflow_minutes_cap + 0.001
             and self.remaining > 0
         )
 
-    def can_do_workflow_minutes(self, minutes: int) -> bool:
+    def can_do_workflow_minutes(self, minutes: int, pace: float = 1.0) -> bool:
+        cost = self._pace_cost(float(minutes), pace)
         return (
-            self.workflow_minutes_used + minutes <= WORKFLOW_CAPACITY_MINUTES
+            self.workflow_minutes_used + cost <= self._workflow_minutes_cap + 0.001
             and self.remaining > 0
         )
 
-    def use_workflow_minutes(self, minutes: int) -> None:
-        self.workflow_minutes_used += minutes
-        self.workflow_units_used += max(1, (minutes + MINUTES_PER_UNIT - 1) // MINUTES_PER_UNIT)
+    def use_workflow_minutes(self, minutes: int, pace: float = 1.0) -> None:
+        cost = self._pace_cost(float(minutes), pace)
+        self.workflow_minutes_used += cost
+        self.workflow_units_used += max(1.0, (cost + MINUTES_PER_UNIT - 1) // MINUTES_PER_UNIT)
 
     def can_do_vision(self) -> bool:
-        return self.vision_units_used < VISION_CAPACITY_UNITS and self.remaining > 0
+        return self.vision_units_used < self._vision_cap and self.remaining > 0
 
-    def use_task(self) -> None:
-        self.task_units_used += 1
+    def use_task(self, pace: float = 1.0) -> None:
+        self.task_units_used += self._pace_cost(1.0, pace)
 
-    def use_workflow(self) -> None:
-        self.workflow_units_used += 1
-        self.workflow_minutes_used += MINUTES_PER_UNIT
+    def use_workflow(self, pace: float = 1.0) -> None:
+        cost = self._pace_cost(float(MINUTES_PER_UNIT), pace)
+        self.workflow_units_used += max(1.0, (cost + MINUTES_PER_UNIT - 1) // MINUTES_PER_UNIT)
+        self.workflow_minutes_used += cost
 
     def use_vision(self) -> None:
-        self.vision_units_used += 1
+        self.vision_units_used += 1.0
 
     def as_percentages(self) -> dict[str, float]:
         total = DAILY_CAPACITY_UNITS

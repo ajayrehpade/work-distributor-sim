@@ -17,7 +17,9 @@ from dashboard_data import (
     employee_metrics,
     employee_work_split_chart,
     kpi_summary,
+    story_cast_rows,
     task_status_counts,
+    week_story_event_rows,
     weekly_schedule_by_day,
     weekly_schedule_rows,
     schedule_conflict_rows,
@@ -25,6 +27,8 @@ from dashboard_data import (
     workflow_template_rows,
     workflow_status_counts,
 )
+from story_cast import STORY_CAST, STORY_FAST, STORY_LEAVER, STORY_SLOW
+from week_lesson_game import analyze_week
 from simulation import WorkDistributorSimulation, working_days_in_range
 
 
@@ -87,6 +91,7 @@ def init_session() -> None:
         st.session_state.seed = seed
         st.session_state.day_reports = []
         st.session_state.week_report = None
+        st.session_state.week_lesson = None
         st.session_state.week_days = working_days_in_range(sim.start_date, 5)
         st.session_state.day_in_week = 0
 
@@ -98,6 +103,7 @@ def reset_simulation(seed: int | None) -> None:
     st.session_state.seed = seed
     st.session_state.day_reports = []
     st.session_state.week_report = None
+    st.session_state.week_lesson = None
     st.session_state.week_days = working_days_in_range(sim.start_date, 5)
     st.session_state.day_in_week = 0
 
@@ -441,35 +447,130 @@ def render_sidebar() -> None:
             st.session_state.day_in_week += 1
             st.rerun()
     with col_b:
-        if st.button("⏩ Week", use_container_width=True):
+        if st.button("Week", use_container_width=True):
             reset_simulation(st.session_state.seed)
             sim = st.session_state.sim
-            week = sim.simulate_week(start=date(2026, 5, 25))
+            week = sim.simulate_week(start=date(2026, 5, 25), scenario=True)
             st.session_state.day_reports = list(week.day_reports)
             st.session_state.week_report = week
+            st.session_state.week_lesson = analyze_week(sim, week)
             st.session_state.day_in_week = 5
             st.rerun()
 
     st.sidebar.divider()
     st.sidebar.markdown(
-        "**Rules:** 7 depts · 0–4 staff · position workflows · "
-        "no handover on leave · evidence board"
+        "**Rules:** 7 depts · story cast (Avery/Drew/Quinn) · "
+        "position workflows · no handover · evidence board"
     )
 
 
-def main() -> None:
-    inject_css()
-    init_session()
-    render_sidebar()
+def render_week_story_tab(sim: WorkDistributorSimulation, lesson) -> None:
+    st.subheader("Week story")
+    st.caption(
+        "Fixed cast every run: **Avery Mar1** (fast), **Drew Pro4** (slow), "
+        "**Quinn Mar4** (mid-day leaver Wed). Linked to FAQ policies."
+    )
 
-    sim: WorkDistributorSimulation = st.session_state.sim
-    week = st.session_state.week_report
-    kpis = kpi_summary(sim, week)
-    reports = st.session_state.day_reports
+    c1, c2, c3 = st.columns(3)
+    for col, char in zip((c1, c2, c3), STORY_CAST):
+        with col:
+            badge = {"fast": "success", "slow": "warning", "normal": "info"}.get(
+                char.pace_label, "info"
+            )
+            st.markdown(f"**{char.name}**")
+            st.caption(f"{char.department} · {char.pace_label} ({char.pace}x)")
+            if badge == "success":
+                st.success(char.story_line)
+            elif badge == "warning":
+                st.warning(char.story_line)
+            else:
+                st.info(char.story_line)
 
-    st.title("Work Distributor Dashboard")
-    st.caption("7 departments · position-based workflows · Mon–Fri · central evidence & issues board")
+    if lesson is None:
+        st.info("Click **Week** in the sidebar to run the full story week (Mon-Fri).")
+        st.dataframe(
+            pd.DataFrame(story_cast_rows()),
+            use_container_width=True,
+            hide_index=True,
+        )
+        return
 
+    week = lesson.week
+    st.markdown(
+        f"**Week {week.start_date} to {week.end_date}** · "
+        f"Staff {week.total_employees_start} to {week.total_employees_end} · "
+        f"Vision {week.vision_board_completion_rate:.1f}%"
+    )
+
+    st.markdown("#### Daily narrative")
+    for line in lesson.day_stories:
+        if "MID-DAY LEAVE" in line or "Quinn Mar4" in line:
+            st.warning(line)
+        elif STORY_FAST.name in line or "double-speed" in line:
+            st.success(line)
+        elif STORY_SLOW.name in line or "slow pace" in line:
+            st.error(line)
+        else:
+            st.write(line)
+
+    st.markdown("#### Actor scorecards")
+    for role, profile in lesson.cast.items():
+        with st.expander(
+            f"{profile.role.value}: {profile.name} — score {profile.score}",
+            expanded=role.value == "Employee",
+        ):
+            if profile.wins:
+                st.markdown("**Wins**")
+                for w in profile.wins:
+                    st.markdown(f"- {w.headline} (`{w.policy_code}`)")
+            if profile.failures:
+                st.markdown("**Failures**")
+                for f in profile.failures:
+                    st.markdown(f"- {f.headline} (`{f.policy_code}`)")
+            if profile.lessons:
+                st.markdown("**Lessons**")
+                for le in profile.lessons:
+                    st.markdown(f"- {le.headline} (`{le.policy_code}`)")
+
+    st.markdown("#### FAQ & policy links")
+    events_df = pd.DataFrame(week_story_event_rows(lesson))
+    if not events_df.empty:
+        st.dataframe(events_df, use_container_width=True, hide_index=True, height=360)
+
+    st.markdown("#### Story character stats (this run)")
+    if sim.scenario:
+        stats = []
+        for label, emp_id, char in (
+            ("Fast", sim.scenario.fast_employee_id, STORY_FAST),
+            ("Slow", sim.scenario.slow_employee_id, STORY_SLOW),
+            ("Mid-day leaver", sim.scenario.mid_day_leaver_id, STORY_LEAVER),
+        ):
+            _, emp = sim._find_employee(emp_id or "")
+            if emp:
+                stats.append(
+                    {
+                        "character": char.name,
+                        "role": label,
+                        "tasks_done": emp.tasks_completed,
+                        "workflows_done": emp.workflows_completed,
+                        "workflows_missed": emp.workflows_missed,
+                        "idle_units_last_day": round(emp.idle_units_today, 1),
+                        "left_mid_day": emp.left_mid_day,
+                        "still_active": emp.active,
+                    }
+                )
+        if stats:
+            st.dataframe(pd.DataFrame(stats), use_container_width=True, hide_index=True)
+
+    st.caption("Full FAQ: docs/FAQ-HR-AND-STAFF.md · CLI: python week_lesson_game.py 42")
+
+
+def render_overview(
+    sim: WorkDistributorSimulation,
+    week,
+    kpis: dict,
+    reports: list,
+) -> None:
     # KPI row
     c1, c2, c3, c4, c5, c6 = st.columns(6)
     with c1:
@@ -525,7 +626,7 @@ def main() -> None:
             f"**{len(sim.current_week_plan.runs)}** runs · each workflow has its own days, start time & duration"
         )
     else:
-        st.caption("Click **⏩ Week** in the sidebar to generate this week's schedule.")
+        st.caption("Click **Week** in the sidebar to generate this week's schedule.")
 
     t1, t2 = st.columns([2, 1])
     with t1:
@@ -644,6 +745,29 @@ def main() -> None:
         if not df_emp.empty:
             df_emp["active"] = df_emp["active"].map({True: "Yes", False: "Left"})
         st.dataframe(df_emp, use_container_width=True, hide_index=True)
+
+
+def main() -> None:
+    inject_css()
+    init_session()
+    render_sidebar()
+
+    sim: WorkDistributorSimulation = st.session_state.sim
+    week = st.session_state.week_report
+    lesson = st.session_state.get("week_lesson")
+    kpis = kpi_summary(sim, week)
+    reports = st.session_state.day_reports
+
+    st.title("Work Distributor Dashboard")
+    st.caption("7 departments · position-based workflows · Mon-Fri · central evidence & issues board")
+
+    tab_overview, tab_story = st.tabs(["Overview", "Week story"])
+
+    with tab_overview:
+        render_overview(sim, week, kpis, reports)
+
+    with tab_story:
+        render_week_story_tab(sim, lesson)
 
 
 if __name__ == "__main__":

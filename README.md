@@ -22,6 +22,8 @@ pip install -r requirements.txt
 streamlit run dashboard.py       # visual dashboard (recommended)
 python game.py                   # interactive CLI game
 python game.py --demo            # auto-run one week
+python week_lesson_game.py       # weekly lesson game (actors, wins, FAQ links)
+python test_week_lesson_game.py  # test lesson game
 python test_simulation.py        # run tests
 python export_weekly_schedule.py   # export this week's schedule CSV
 ```

@@ -47,6 +47,13 @@ class WorkflowStatus(str, Enum):
     BLOCKED = "blocked"
     COMPLETED = "completed"
     ORPHANED = "orphaned"
+    MISSED = "missed"
+
+
+class WorkPace(str, Enum):
+    SLOW = "slow"
+    NORMAL = "normal"
+    FAST = "fast"
 
 
 class IssueType(str, Enum):
@@ -152,6 +159,13 @@ class Employee:
     workflows_completed: int = 0
     evidence_logged: int = 0
     problems_raised: int = 0
+    # Work pace: 2.0 = double speed (finishes early), 0.5 = half speed (misses deadlines)
+    work_pace: float = 1.0
+    pace_label: WorkPace = WorkPace.NORMAL
+    tasks_missed: int = 0
+    workflows_missed: int = 0
+    idle_units_today: float = 0.0
+    left_mid_day: bool = False
     # Cumulative capacity used (units) across the simulation
     task_units_spent: int = 0
     workflow_units_spent: int = 0

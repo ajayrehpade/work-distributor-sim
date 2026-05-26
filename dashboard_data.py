@@ -239,9 +239,43 @@ def day_report_rows(reports: list[DayReport]) -> list[dict[str, Any]]:
             "solutions": r.solutions_proposed,
             "evidence": r.evidence_logged,
             "departures": len(r.employees_left),
+            "mid_day_departures": len(r.mid_day_departures),
+            "pace_events": len(r.pace_events),
         }
         for r in reports
     ]
+
+
+def story_cast_rows() -> list[dict[str, Any]]:
+    from story_cast import STORY_CAST
+
+    return [
+        {
+            "character": char.name,
+            "department": char.department,
+            "pace": char.pace_label,
+            "pace_multiplier": char.pace,
+            "story": char.story_line,
+        }
+        for char in STORY_CAST
+    ]
+
+
+def week_story_event_rows(lesson_report) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for ev in lesson_report.all_events():
+        rows.append(
+            {
+                "actor": ev.actor_name,
+                "role": ev.actor_role.value,
+                "outcome": ev.outcome.value,
+                "headline": ev.headline,
+                "policy": ev.policy_code,
+                "faq": ev.policy.faq_id,
+                "day": ev.day or "",
+            }
+        )
+    return rows
 
 
 def kpi_summary(sim: WorkDistributorSimulation, week: Optional[WeekReport] = None) -> dict[str, Any]:
