@@ -77,3 +77,7 @@ Launch with `streamlit run dashboard.py` — opens in your browser at `http://lo
 6. Raise a problem  
 7. Propose a solution  
 8. New simulation  
+
+## FAQ for HR & staff
+
+See **[docs/FAQ-HR-AND-STAFF.md](docs/FAQ-HR-AND-STAFF.md)** — answers for workload complaints, tasks vs workflows, departures, schedule conflicts, and how to use the central board.
